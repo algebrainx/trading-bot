@@ -4,7 +4,8 @@ Order of checks every bar (first match wins):
   1. kill switch (max drawdown breached): flatten, then halt until manual reset
   2. daily loss limit: flatten, no new entries until the next UTC day
   3. per-position stop-loss / take-profit / ATR stop / trailing stop (evaluated on the bar close)
-  4. strategy signal -> symbol allow-list, shorting, sizing, order cap,
+  4. cooldown (after a loss streak or a stop-out): no NEW exposure for M bars, exits stay possible
+  5. strategy signal -> symbol allow-list, shorting, sizing, order cap,
      cash buffer, order-rate limits
 
 Exits (kill switch, daily limit, stop-loss, take-profit) are never blocked by
@@ -43,6 +44,10 @@ class RiskLimits:
     atr_stop_mult: float = 2.0            # atr mode: stop distance = atr_stop_mult * ATR (also enforced as an exit)
     trailing_stop: float = 0.0            # close when price falls this fraction from its best close since entry (0 = off)
     trailing_atr_mult: float = 0.0        # close when price falls this many ATRs from its best close (0 = off)
+    # --- optional cooldown after losses (off by default) ---
+    loss_streak_limit: int = 0            # pause entries after this many consecutive losing closing fills (0 = off)
+    cooldown_on_stop_out: bool = False    # also pause after a stop-loss / ATR stop / trailing stop exit
+    cooldown_bars: int = 24               # length of the pause, in bars
 
 
 @dataclass
@@ -84,6 +89,11 @@ class RiskManager:
         self.extreme_price = 0.0   # best close since entry (high for longs, low for shorts)
         self.entry_atr = 0.0       # ATR when the current position was first seen (atr mode stop distance)
         self.track_side = 0        # +1 long, -1 short, 0 flat
+        self.bar_count = 0         # bars observed so far (one per distinct bar timestamp)
+        self.last_obs_ts = 0
+        self.loss_streak = 0       # consecutive losing closing fills
+        self.cooldown_until = 0    # entries are blocked while bar_count < cooldown_until
+        self.cooldown_reason = ""
 
     # ---- persistence -------------------------------------------------
     def to_dict(self) -> Dict[str, Any]:
@@ -93,6 +103,8 @@ class RiskManager:
             "peak_equity": self.peak_equity, "orders_today": self.orders_today,
             "recent_order_ts": list(self.recent_order_ts), "veto_counts": dict(self.veto_counts),
             "extreme_price": self.extreme_price, "entry_atr": self.entry_atr, "track_side": self.track_side,
+            "bar_count": self.bar_count, "last_obs_ts": self.last_obs_ts, "loss_streak": self.loss_streak,
+            "cooldown_until": self.cooldown_until, "cooldown_reason": self.cooldown_reason,
         }
 
     def load_dict(self, d: Dict[str, Any]) -> None:
@@ -109,6 +121,11 @@ class RiskManager:
         self.extreme_price = float(d.get("extreme_price", 0.0))
         self.entry_atr = float(d.get("entry_atr", 0.0))
         self.track_side = int(d.get("track_side", 0))
+        self.bar_count = int(d.get("bar_count", 0))
+        self.last_obs_ts = int(d.get("last_obs_ts", 0))
+        self.loss_streak = int(d.get("loss_streak", 0))
+        self.cooldown_until = int(d.get("cooldown_until", 0))
+        self.cooldown_reason = d.get("cooldown_reason", "")
 
     # ---- state transitions ------------------------------------------
     def _emit(self, kind: str, text: str) -> None:
@@ -120,6 +137,9 @@ class RiskManager:
 
     def observe(self, ts: int, equity: float) -> None:
         """Feed the latest equity (mark-to-market at the bar close). May trip limits."""
+        if ts != self.last_obs_ts:
+            self.last_obs_ts = ts
+            self.bar_count += 1
         day = _day(ts)
         if day != self.day:
             self.day = day
@@ -142,6 +162,33 @@ class RiskManager:
                 self.day_halted = True
                 self._emit("daily_loss", "Daily loss limit hit (%.2f%%); no new entries until next UTC day"
                            % (loss * 100))
+
+    # ---- cooldown ----------------------------------------------------
+    @property
+    def cooldown_bars_left(self) -> int:
+        return max(0, self.cooldown_until - self.bar_count)
+
+    def _start_cooldown(self, reason: str) -> None:
+        """Block new exposure for the next ``cooldown_bars`` bars (extends, never shortens, a running pause)."""
+        until = self.bar_count + self.limits.cooldown_bars + 1
+        if until > self.cooldown_until:
+            self.cooldown_until = until
+            self.cooldown_reason = reason
+        self._emit("cooldown", "COOLDOWN: %s; no new entries for %d bars" % (reason, self.limits.cooldown_bars))
+
+    def record_trade(self, net_pnl: float) -> None:
+        """Feed the net PnL of every CLOSING fill (called by the engine). N losses in a row start the cooldown."""
+        lim = self.limits
+        if lim.loss_streak_limit <= 0 or abs(net_pnl) <= EPS:
+            return
+        if net_pnl > 0:
+            self.loss_streak = 0
+            return
+        self.loss_streak += 1
+        if self.loss_streak >= lim.loss_streak_limit:
+            streak = self.loss_streak
+            self.loss_streak = 0  # a new streak must build up after the pause
+            self._start_cooldown("%d consecutive losing trades" % streak)
 
     def reset_killswitch(self, equity: float) -> None:
         """Manual reset. Peak equity restarts from the current equity."""
@@ -214,6 +261,10 @@ class RiskManager:
                         lim.trailing_atr_mult, atr, self.extreme_price, level)
         return None
 
+    def _after_stop_out(self, dec: Decision, what: str) -> None:
+        if self.limits.cooldown_on_stop_out and dec.orders:  # only when an exit order was really issued
+            self._start_cooldown("stopped out (%s)" % what)
+
     def review(self, signal: Optional[Signal], p: Portfolio) -> Decision:
         lim = self.limits
         dec = Decision()
@@ -234,6 +285,7 @@ class RiskManager:
             if lim.stop_loss > 0 and move <= -lim.stop_loss + EPS:
                 self._flatten(p, "stop-loss %.2f%% (%.2f%% vs entry)" % (lim.stop_loss * 100, move * 100),
                               dec, 0)
+                self._after_stop_out(dec, "stop-loss")
                 return dec
             if lim.take_profit > 0 and move >= lim.take_profit - EPS:
                 self._flatten(p, "take-profit %.2f%% (%.2f%% vs entry)" % (lim.take_profit * 100, move * 100),
@@ -242,6 +294,7 @@ class RiskManager:
             why = self._protective_exit(p)
             if why:
                 self._flatten(p, why, dec, 0)
+                self._after_stop_out(dec, why.split(" ")[0] if why.startswith("trailing") else "ATR stop")
                 return dec
         if signal is None or signal.target is None:
             return dec
@@ -306,6 +359,10 @@ class RiskManager:
             if qty * p.price < lim.min_order_notional:
                 self._veto(dec, p.ts, "min_order_notional", "order below min_order_notional after resizing")
                 return dec
+        if increases and self.bar_count < self.cooldown_until:
+            self._veto(dec, p.ts, "cooldown", "%s; %d more bar(s) before new entries are allowed" % (
+                self.cooldown_reason, self.cooldown_until - self.bar_count))
+            return dec
         if p.pending_orders:
             self._veto(dec, p.ts, "order_in_flight", "previous order for %s not filled yet" % p.symbol)
             return dec

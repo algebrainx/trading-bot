@@ -245,6 +245,8 @@ class Engine:
         row = {"ts": f.ts, "order_id": f.order_id, "side": f.side, "qty": f.qty, "price": f.price,
                "fee": f.fee, "realized": f.realized, "net_pnl": f.net_pnl, "reason": f.reason}
         self.trades.append(row)
+        if f.realized != 0.0:
+            self.risk.record_trade(f.net_pnl)  # closing fill: feeds the loss-streak cooldown
         self.log.info("FILL %s %.6f @ %.4f fee=%.4f" % (f.side.upper(), f.qty, f.price, f.fee),
                       extra={"event": "fill", "data": row})
         if self.notify_fills:

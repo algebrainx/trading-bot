@@ -54,7 +54,8 @@ RULES: Dict[str, Dict[str, str]] = {
              "min_cash_buffer": "frac0", "min_order_notional": "nonneg", "rebalance_band": "frac0",
              "allow_short": "bool", "allowed_symbols": "list_str",
              "sizing_mode": "enum", "risk_per_trade": "frac", "atr_period": "posint", "atr_stop_mult": "pos",
-             "trailing_stop": "frac0", "trailing_atr_mult": "nonneg"},
+             "trailing_stop": "frac0", "trailing_atr_mult": "nonneg",
+             "loss_streak_limit": "nonnegint", "cooldown_on_stop_out": "bool", "cooldown_bars": "posint"},
     "live": {"enabled": "bool", "exchange": "nestr", "max_order_notional": "pos", "confirm_phrase": "str",
              "state_path": "nestr"},
     "notify": {"enabled": "bool", "on_fills": "bool", "webhook_url_env": "str", "telegram_token_env": "str",
@@ -90,6 +91,8 @@ def _check(kind: str, v: Any, where: str, enum: Optional[List[str]]) -> Optional
             return "%s must be an integer" % where
         if kind == "posint" and v < 1:
             return "%s must be >= 1" % where
+        if kind == "nonnegint" and v < 0:
+            return "%s must be >= 0" % where
         return None
     if not _num(v):
         return "%s must be a finite number" % where

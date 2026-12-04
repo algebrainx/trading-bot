@@ -56,6 +56,11 @@ atr_stop_mult = 2.0                # atr mode: stop distance in ATRs; also enfor
 trailing_stop = 0.0                # close if price falls this fraction from its best close since entry (0 = off)
 trailing_atr_mult = 0.0            # close if price falls this many ATRs from its best close (0 = off)
 
+# Optional cooldown: pause NEW entries for a while after losses (exits are never blocked).
+loss_streak_limit = 0              # after this many consecutive losing closing fills (0 = off)
+cooldown_on_stop_out = false       # also after a stop-loss / ATR stop / trailing stop exit
+cooldown_bars = 24                 # length of the pause in bars
+
 # --- EXPERIMENTAL. Not tested against any real exchange. See README "Live mode". ---
 [live]
 enabled = false

@@ -6,7 +6,7 @@ import os
 import tempfile
 import unittest
 
-from tests.helpers import HOUR, T0, close_logging, make_engine
+from tests.helpers import HOUR, T0, close_logging, make_engine, quiet_logging
 from tests.test_risk import SYM, pf, rm, rules
 from tradingbot import cli
 from tradingbot import indicators as ind
@@ -257,6 +257,10 @@ class AtrConfigTests(unittest.TestCase):
 
 
 class AtrEngineTests(unittest.TestCase):
+    def setUp(self):
+        quiet_logging()
+        self.addCleanup(close_logging)
+
     def limits(self, **kw):
         base = dict(sizing_mode="atr", risk_per_trade=0.01, trailing_stop=0.04, trailing_atr_mult=3.0,
                     max_order_notional=1e9, allowed_symbols=["SYNTH/USD"])
