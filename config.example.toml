@@ -48,6 +48,14 @@ rebalance_band = 0.15              # ignore size changes below this share of the
 allow_short = false
 allowed_symbols = ["SYNTH/USD"]    # orders for anything else are vetoed
 
+# Optional ATR position sizing and trailing stop (defaults keep the plain fixed-fraction behaviour).
+sizing_mode = "fraction"           # "fraction" = target * max_position_fraction | "atr" = risk-based size
+risk_per_trade = 0.01              # atr mode: equity fraction lost if price moves atr_stop_mult * ATR against us
+atr_period = 14                    # ATR lookback (bars; needs atr_period + 1 bars of history)
+atr_stop_mult = 2.0                # atr mode: stop distance in ATRs; also enforced as an exit
+trailing_stop = 0.0                # close if price falls this fraction from its best close since entry (0 = off)
+trailing_atr_mult = 0.0            # close if price falls this many ATRs from its best close (0 = off)
+
 # --- EXPERIMENTAL. Not tested against any real exchange. See README "Live mode". ---
 [live]
 enabled = false

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format based on
 ## [Unreleased]
 
 ### Added
+- Optional ATR-based position sizing (`risk.sizing_mode = "atr"`, `risk_per_trade`, `atr_period`, `atr_stop_mult`) and
+  trailing stop (`risk.trailing_stop`, `risk.trailing_atr_mult`) in the RiskManager, with an `atr()` indicator,
+  an ATR stop exit, validation (`risk_per_trade` may not exceed the daily-loss / drawdown limits), config example
+  entries and CLI flags `--sizing-mode`, `--risk-per-trade`, `--trailing-stop`. Every existing limit still vetoes.
+  The trailing high-water mark and entry ATR are persisted in the state file (older state files still load).
 - Strategies `bollinger_meanrev` (buy below the lower Bollinger Band, exit at the middle band) and
   `macd_momentum` (long while MACD is above its signal line), with pure-python `bollinger()` and `macd()`
   indicators tested against hand-computed values. Parameters are validated; documented in the README.

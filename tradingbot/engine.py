@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
+from . import indicators as ind
 from . import logs
 from .broker import Broker, BrokerError, PaperBroker
 from .feeds import DataFeed
@@ -182,8 +183,14 @@ class Engine:
         if self._peak > 0:
             self._max_dd = max(self._max_dd, (self._peak - equity) / self._peak)
         self.risk.observe(bar.ts, equity)
+        extras: Dict[str, Any] = {}
+        lim = self.risk.limits
+        if lim.sizing_mode == "atr" or lim.trailing_atr_mult > 0:
+            a = ind.atr(self.highs, self.lows, self.closes, lim.atr_period)  # closed bars only
+            if a is not None:
+                extras["atr"] = a
         pf = Portfolio(sym, bar.ts, bar.close, self.broker.cash, equity, pos.qty, pos.avg_price,
-                       self.broker.pending_count(sym))
+                       self.broker.pending_count(sym), extras)
         if already:
             self.log.debug("bar %d already handled before restart; skipping decisions" % bar.ts,
                            extra={"event": "bar_skipped", "data": {}})

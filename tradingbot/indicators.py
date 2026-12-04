@@ -6,6 +6,7 @@ import math
 from typing import List, Optional, Sequence, Tuple
 
 MACD_WINDOW_FACTOR = 5  # MACD EMAs are seeded on the last 5*(slow+signal) values (history-length independent)
+ATR_WINDOW_FACTOR = 5  # Wilder smoothing is seeded on the last 5*n+1 bars (history-length independent)
 RSI_WINDOW_FACTOR = 5  # Wilder smoothing is seeded on the last 5*n+1 values (history-length independent)
 
 
@@ -118,3 +119,22 @@ def macd(values: Sequence[float], fast: int = 12, slow: int = 26,
     if not sig:
         return None
     return line[-1], sig[-1], line[-1] - sig[-1]
+
+
+def atr(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float], n: int = 14) -> Optional[float]:
+    """Average True Range (Wilder) for the last bar, over the last ``ATR_WINDOW_FACTOR*n+1`` bars.
+
+    True range = max(high - low, |high - previous close|, |low - previous close|). The first n true ranges
+    seed the average (plain mean), later ones are smoothed as (prev*(n-1) + tr) / n. Needs n+1 bars."""
+    _check(n)
+    if not len(highs) == len(lows) == len(closes):
+        raise ValueError("highs, lows and closes must have the same length")
+    if len(closes) < n + 1:
+        return None
+    m = ATR_WINDOW_FACTOR * n + 1
+    h, l, c = highs[-m:], lows[-m:], closes[-m:]
+    trs = [max(h[i] - l[i], abs(h[i] - c[i - 1]), abs(l[i] - c[i - 1])) for i in range(1, len(c))]
+    a = sum(trs[:n]) / n
+    for tr in trs[n:]:
+        a = (a * (n - 1) + tr) / n
+    return a

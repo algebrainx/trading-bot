@@ -116,6 +116,14 @@ tradingbot status  (state/paper-state.json)
   ...
 ```
 
+ATR sizing and a trailing stop (a synthetic-data run, for illustration only):
+
+```bash
+python -m tradingbot backtest --sizing-mode atr --risk-per-trade 0.005 --trailing-stop 0.04
+```
+
+With `--sizing-mode atr` the strategy's signal still only says *whether* and how convincingly to be long; the risk manager sizes the position from volatility (calmer market: larger position, wilder market: smaller). `risk_per_trade` must not exceed `daily_loss_limit` or `max_drawdown`, since one stopped trade would otherwise trip them. A stop is only a bar-close check: gaps can lose more than `risk_per_trade`.
+
 Seeing the kill switch work (a tight 5 % limit on the same data):
 
 ```text
@@ -142,7 +150,9 @@ Every order passes the risk manager. Checks run in this order and the first matc
 | **Max-drawdown kill switch** | Drawdown from peak equity at or above the limit: flatten, then halt until you run `reset-killswitch`. Persisted in the state file, survives restarts. Recovery of the price does not re-enable it | `risk.max_drawdown` (0.15) |
 | **Daily loss limit** | Loss versus the start of the UTC day at or above the limit: flatten and pause entries until the next UTC day | `risk.daily_loss_limit` (0.03) |
 | **Stop-loss / take-profit** | Per position versus average entry, evaluated on each bar close; closes the position | `risk.stop_loss` (0.05), `risk.take_profit` (0.10) |
+| **Trailing stop** (optional) | Closes a position that fell this fraction (`trailing_stop`) or this many ATRs (`trailing_atr_mult`) from its best close since entry. The best close is persisted, so a restart does not loosen the stop. Off by default | `risk.trailing_stop` (0), `risk.trailing_atr_mult` (0) |
 | **Max position size** | Position value never targeted above this fraction of equity, however confident the strategy is | `risk.max_position_fraction` (0.25) |
+| **ATR position sizing** (optional) | `sizing_mode = "atr"`: size = `risk_per_trade` x equity / (`atr_stop_mult` x ATR), so a move of `atr_stop_mult` ATRs against the entry loses about `risk_per_trade` of equity. The size is still capped by `max_position_fraction`, and every later guard (order cap, cash buffer, rate limits, allow-list, kill switch) still applies. An ATR stop at the same distance (ATR measured when the position was first seen) is enforced as an exit. Entries are vetoed (`atr_unavailable`) until `atr_period + 1` bars exist | `risk.sizing_mode` ("fraction"), `risk.risk_per_trade` (0.01), `risk.atr_period` (14), `risk.atr_stop_mult` (2.0) |
 | **Max order notional** | Hard cap on any order that adds exposure; larger orders are resized and logged | `risk.max_order_notional` (1000) |
 | **Order rate limits** | At most N new-exposure orders per 60 s and per UTC day (measured in bar time) | `risk.max_orders_per_minute` (5), `risk.max_orders_per_day` (50) |
 | **Minimum cash buffer** | Buys are resized or vetoed so cash stays above this fraction of equity | `risk.min_cash_buffer` (0.10) |
@@ -171,7 +181,7 @@ python -m tradingbot sample-data [--out F] [--bars N] [--seed N] [--timeframe 1h
 python -m tradingbot live       EXPERIMENTAL, see below
 ```
 
-Risk overrides: `--max-position`, `--max-order-notional`, `--stop-loss`, `--take-profit`, `--daily-loss-limit`, `--max-drawdown`, `--allow-short`. Command-line values win over the config file. Exit codes: `0` ok, `1` error, `2` refused (live gates, declined confirmation), `3` halted by the kill switch.
+Risk overrides: `--max-position`, `--max-order-notional`, `--stop-loss`, `--take-profit`, `--daily-loss-limit`, `--max-drawdown`, `--allow-short`, `--sizing-mode {fraction,atr}`, `--risk-per-trade`, `--trailing-stop`. Command-line values win over the config file. Exit codes: `0` ok, `1` error, `2` refused (live gates, declined confirmation), `3` halted by the kill switch.
 
 `Ctrl+C` (SIGINT) and SIGTERM finish the current bar, save state and exit cleanly. A heartbeat is logged every `general.heartbeat_bars` bars and written to the state file. Logs go to the console and to `logs/tradingbot.jsonl` (one JSON object per line).
 
@@ -257,7 +267,7 @@ All keys are optional; see [config.example.toml](config.example.toml). TOML is r
 | `data` | `source` (synthetic / csv / ccxt), `seed`, `bars`, `start_price`, `csv_path`, `exchange`, `poll_seconds` | Data feed |
 | `strategy` | `name`, `[strategy.params]` | Strategy and its parameters |
 | `paper` | `initial_cash` (10000), `fee_bps` (10), `slippage_bps` (5), `limit_ttl_bars` (5) | Simulator costs |
-| `risk` | see the safety model table, plus `min_order_notional` (10), `allow_short`, `allowed_symbols` | Limits |
+| `risk` | see the safety model table, plus `min_order_notional` (10), `allow_short`, `allowed_symbols`, and the optional `sizing_mode`, `risk_per_trade`, `atr_period`, `atr_stop_mult`, `trailing_stop`, `trailing_atr_mult` | Limits |
 | `live` | `enabled` (false), `exchange`, `max_order_notional` (25), `confirm_phrase`, `state_path` | Experimental live mode |
 | `notify` | `enabled` (false), `on_fills`, `webhook_url_env`, `telegram_token_env`, `telegram_chat_id_env`, `telegram_api_base`, `timeout_seconds` | Optional notifications |
 
@@ -333,7 +343,7 @@ Treat a backtest as a way to find bugs and obviously bad ideas, never as a forec
 ## Limitations
 
 - Educational framework; the built-in strategies have no demonstrated edge. Synthetic data is a random walk with regimes and says nothing about real markets.
-- Single symbol per run, bar-based (no tick data), one position per symbol. Stop-loss and take-profit are checked on bar closes, so a gap or intra-bar spike can exit worse than the stop level.
+- Single symbol per run, bar-based (no tick data), one position per symbol. Stop-loss, take-profit, ATR stop and trailing stop are checked on bar closes, so a gap or intra-bar spike can exit worse than the stop level.
 - The paper simulator is optimistic about liquidity: no partial fills, no market impact, no margin or borrow cost, no exchange downtime.
 - Daily loss and rate limits use UTC days and bar timestamps.
 - The live adapter is experimental, untested against real exchanges, spot/long-only/market-only, with no post-crash order reconciliation. Not a substitute for your own review and a testnet trial.
