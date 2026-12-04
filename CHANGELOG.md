@@ -6,6 +6,10 @@ All notable changes to this project are documented here. Format based on
 ## [Unreleased]
 
 ### Added
+- `python -m tradingbot sweep --strategy X --grid "fast=5:20:5,slow=20:60:10"`: backtests a strategy over a parameter
+  grid with a hard cap of 200 combinations, a chronological in-sample / out-of-sample split (`--split`), a table
+  sorted by out-of-sample Sharpe with an explicit overfitting warning, and `--json` output. Invalid combinations are
+  skipped and reported.
 - `python -m tradingbot backtest --report report.html`: a single self-contained HTML report with inline SVG equity
   (with buy & hold) and drawdown charts, metrics, trade table, configuration, seed, a SYNTHETIC/CSV data badge and
   a disclaimer. No scripts or external requests; all values are HTML-escaped.

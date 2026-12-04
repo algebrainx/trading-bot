@@ -63,6 +63,7 @@ The strategy only expresses an opinion (a target position between -1 and +1). It
 | `broker.py` | `Broker` interface, `PaperBroker` (fees, slippage, next-open fills, atomic JSON state) |
 | `brokers/ccxt_broker.py` | **Experimental** live adapter and the live gates |
 | `engine.py` | Loop, graceful shutdown, heartbeat, idempotent order ids, metrics, CSV output |
+| `sweep.py` | Parameter grid sweep with in-sample / out-of-sample split and a hard grid-size cap |
 | `report.py` | Self-contained HTML backtest report (inline SVG, no scripts, no network) |
 | `notify.py` | Optional webhook / Telegram notifications (urllib) |
 | `config.py` | TOML / JSON config with strict validation |
@@ -191,6 +192,7 @@ Exits (kill switch, daily limit, stop-loss, take-profit, and a strategy signal t
 ```text
 python -m tradingbot backtest   [--config F] [--strategy S] [--param K=V] [--csv F | --seed N --bars N]
                                 [--cash N --fee-bps N --slippage-bps N] [risk overrides] [--out DIR] [--report FILE.html] [--verbose]
+python -m tradingbot sweep      --grid "fast=5:20:5,slow=20:60:10" [--split 0.7] [--top N] [--json] + backtest options
 python -m tradingbot paper      same options + [--state F] [--delay SECONDS] [--max-bars N]
 python -m tradingbot status     [--state F] [--json]
 python -m tradingbot reset-killswitch [--state F] [--yes]
@@ -231,6 +233,21 @@ sma_cross          Long while the fast SMA is above the slow SMA, otherwise flat
 Bollinger Bands use the population standard deviation. MACD starts after `slow + signal - 1` bars and only looks at the most recent `5 * (slow + signal)` closes, so the value does not depend on how much history is kept. Both strategies read closed bars only and derive their state from the indicator values and the position, so a restart behaves identically.
 
 The built-in strategies are textbook examples to exercise the framework. They are not recommendations and have no demonstrated edge. `grid_dca` averages down and can lose a lot in a falling market.
+
+### Parameter sweep
+
+```bash
+python -m tradingbot sweep --strategy sma_cross --grid "fast=5:20:5,slow=20:60:10"
+python -m tradingbot sweep --strategy bollinger_meanrev --grid "period=10:30:10,k=1.5|2|2.5" --json
+```
+
+`--grid` takes `name=start:stop:step` (stop included) or `name=a|b|c` (also `true|false`), separated by commas. Parameters not in the grid come from `--param` or the defaults. Combinations a strategy rejects (for example `fast >= slow`) are skipped and counted.
+
+- **Hard cap:** at most 200 combinations, checked before anything runs; it cannot be raised from the command line. The more combinations you try, the more the best one is just luck.
+- **In-sample / out-of-sample:** the data is split in time (`--split`, default 0.7). Each combination is backtested on both parts. The out-of-sample run uses the in-sample bars only as indicator warm-up history and trades nothing there, so it never sees future data. Each part needs at least 30 bars.
+- **Ranking:** the table is sorted by **out-of-sample** Sharpe (missing values last), not by the in-sample numbers. It also states at which out-of-sample rank the best in-sample combination landed, a quick overfitting check.
+- **Warning:** every output ends with an explicit overfitting warning (selection bias, prefer plateaus over peaks, confirm on untouched data). `--json` prints the full result, including that warning, the split boundaries and the skipped combinations, and nothing else.
+- Works on synthetic and CSV data (not `ccxt`). A sweep result on synthetic data means nothing about real markets.
 
 ### Paper broker model
 
