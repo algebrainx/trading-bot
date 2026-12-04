@@ -3,4 +3,4 @@
 Educational software. Not financial advice. See README.md and DISCLAIMER.md.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

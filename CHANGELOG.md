@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format based on
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
 ### Added
 - `python -m tradingbot sweep --strategy X --grid "fast=5:20:5,slow=20:60:10"`: backtests a strategy over a parameter
   grid with a hard cap of 200 combinations, a chronological in-sample / out-of-sample split (`--split`), a table
@@ -29,3 +31,8 @@ All notable changes to this project are documented here. Format based on
 ### Changed
 - CI: run on `ubuntu-24.04` instead of `ubuntu-latest` (which moved to a release without Python 3.9) and
   stop cancelling the other matrix jobs when one fails.
+
+## [0.1.0]
+
+- Initial release: paper-first trading framework with risk manager, kill switch, paper broker, four
+  example strategies, backtests, resumable paper trading and an experimental, gated live adapter.
