@@ -6,6 +6,10 @@ All notable changes to this project are documented here. Format based on
 ## [Unreleased]
 
 ### Added
+- Loss-streak / stop-out cooldown guard: `risk.loss_streak_limit`, `risk.cooldown_on_stop_out`,
+  `risk.cooldown_bars` (flags `--loss-streak-limit`, `--cooldown-bars`, `--cooldown-on-stop-out`). Blocks new
+  exposure (veto rule `cooldown`) for M bars, never blocks exits, persisted in the state file (older state files
+  still load) and shown by `status`.
 - Optional ATR-based position sizing (`risk.sizing_mode = "atr"`, `risk_per_trade`, `atr_period`, `atr_stop_mult`) and
   trailing stop (`risk.trailing_stop`, `risk.trailing_atr_mult`) in the RiskManager, with an `atr()` indicator,
   an ATR stop exit, validation (`risk_per_trade` may not exceed the daily-loss / drawdown limits), config example

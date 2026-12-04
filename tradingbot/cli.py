@@ -64,6 +64,9 @@ def add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--allow-short", action="store_true", default=None)
     p.add_argument("--sizing-mode", choices=["fraction", "atr"], help="position sizing: fixed fraction or ATR risk-based")
     p.add_argument("--risk-per-trade", type=float, help="atr sizing: fraction of equity risked per trade (0.01 = 1%%)")
+    p.add_argument("--loss-streak-limit", type=int, help="pause entries after N consecutive losing trades (0 = off)")
+    p.add_argument("--cooldown-bars", type=int, help="length of the pause in bars")
+    p.add_argument("--cooldown-on-stop-out", action="store_true", default=None, help="also pause after a stop-out")
     p.add_argument("--trailing-stop", type=float, help="close when price falls this fraction from its best close (0 = off)")
     p.add_argument("--quiet", action="store_true", help="only warnings on the console")
 
@@ -76,7 +79,8 @@ _OVERRIDES = {
     "take_profit": "risk.take_profit", "daily_loss_limit": "risk.daily_loss_limit",
     "max_drawdown": "risk.max_drawdown", "allow_short": "risk.allow_short",
     "sizing_mode": "risk.sizing_mode", "risk_per_trade": "risk.risk_per_trade",
-    "trailing_stop": "risk.trailing_stop",
+    "trailing_stop": "risk.trailing_stop", "loss_streak_limit": "risk.loss_streak_limit",
+    "cooldown_bars": "risk.cooldown_bars", "cooldown_on_stop_out": "risk.cooldown_on_stop_out",
 }
 
 
@@ -218,6 +222,10 @@ def cmd_status(args: argparse.Namespace, out: Any, env: Mapping[str, str]) -> in
         "positions": b.get("positions", {}), "pending_orders": len(b.get("pending", [])),
         "fees_paid": round(b.get("fees_paid", 0.0), 2), "peak_equity": round(r["peak_equity"], 2),
         "kill_switch": {"tripped": r["killed"], "reason": r["kill_reason"]},
+        "cooldown": {"bars_left": max(0, r.get("cooldown_until", 0) - r.get("bar_count", 0)),
+                     "reason": r.get("cooldown_reason", ""), "loss_streak": r.get("loss_streak", 0)},
+        "cooldown": {"bars_left": max(0, r.get("cooldown_until", 0) - r.get("bar_count", 0)),
+                     "reason": r.get("cooldown_reason", ""), "loss_streak": r.get("loss_streak", 0)},
         "day_halted": r["day_halted"], "orders_today": r["orders_today"], "risk_vetoes": r["veto_counts"],
     }
     if args.json:
