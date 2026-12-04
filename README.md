@@ -63,6 +63,7 @@ The strategy only expresses an opinion (a target position between -1 and +1). It
 | `broker.py` | `Broker` interface, `PaperBroker` (fees, slippage, next-open fills, atomic JSON state) |
 | `brokers/ccxt_broker.py` | **Experimental** live adapter and the live gates |
 | `engine.py` | Loop, graceful shutdown, heartbeat, idempotent order ids, metrics, CSV output |
+| `report.py` | Self-contained HTML backtest report (inline SVG, no scripts, no network) |
 | `notify.py` | Optional webhook / Telegram notifications (urllib) |
 | `config.py` | TOML / JSON config with strict validation |
 
@@ -84,6 +85,14 @@ python -m tradingbot backtest --strategy rsi_reversion --seed 7 --bars 3000
 python -m tradingbot backtest --strategy donchian_breakout --param entry=30 --max-position 0.1
 python -m tradingbot backtest --config config.example.toml --stop-loss 0.03
 ```
+
+Write a single self-contained HTML report (equity and drawdown curves as inline SVG, metrics, trade table, configuration, seed, data label and disclaimer):
+
+```bash
+python -m tradingbot backtest --report report.html
+```
+
+The file has inline CSS and SVG only: no scripts, fonts, images or other requests, so it can be opened offline or attached to an e-mail. Everything that comes from data, config or strategy text is HTML-escaped. A prominent badge says `SYNTHETIC DATA` or `CSV DATA`. The trade table shows the first 500 fills (all of them are in `trades.csv`) and the configuration section omits `live` and `notify`.
 
 Use your own data (CSV with a `timestamp` column in epoch seconds/ms or ISO-8601, plus `open,high,low,close[,volume]`):
 
@@ -181,7 +190,7 @@ Exits (kill switch, daily limit, stop-loss, take-profit, and a strategy signal t
 
 ```text
 python -m tradingbot backtest   [--config F] [--strategy S] [--param K=V] [--csv F | --seed N --bars N]
-                                [--cash N --fee-bps N --slippage-bps N] [risk overrides] [--out DIR] [--verbose]
+                                [--cash N --fee-bps N --slippage-bps N] [risk overrides] [--out DIR] [--report FILE.html] [--verbose]
 python -m tradingbot paper      same options + [--state F] [--delay SECONDS] [--max-bars N]
 python -m tradingbot status     [--state F] [--json]
 python -m tradingbot reset-killswitch [--state F] [--yes]

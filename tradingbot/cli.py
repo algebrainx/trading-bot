@@ -16,6 +16,7 @@ from .broker import BrokerError, PaperBroker
 from .config import Config, ConfigError, load_config
 from .engine import RunResult, write_outputs
 from .feeds import FeedError, SyntheticFeed, write_csv
+from .report import write_report
 from .risk import RiskLimits, RiskManager
 from .state import StateError, StateStore
 from .strategies import StrategyError, available
@@ -141,6 +142,8 @@ def _install_signals(engine: Any) -> None:
 
 def cmd_backtest(args: argparse.Namespace, out: Any, env: Mapping[str, str]) -> int:
     cfg = config_from_args(args)
+    if args.report and os.path.isdir(args.report):
+        raise ConfigError(["--report must be a file path, but %s is a directory" % args.report])
     out_dir = args.out
     logs.setup_logging(out_dir, verbose=not args.quiet and args.verbose, stream=sys.stderr)
     print(BANNER, file=out)
@@ -150,6 +153,9 @@ def cmd_backtest(args: argparse.Namespace, out: Any, env: Mapping[str, str]) -> 
     paths = write_outputs(res, out_dir)
     _print_summary(res, out)
     print("  wrote %s, %s, %s" % (paths["trades"], paths["equity"], paths["summary"]), file=out)
+    if args.report:
+        write_report(args.report, res, cfg.as_dict())
+        print("  wrote %s (self-contained HTML report)" % args.report, file=out)
     return EXIT_OK
 
 
@@ -331,6 +337,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(p)
     p.add_argument("--out", default="backtest-out")
     p.add_argument("--verbose", action="store_true", help="print every order/fill")
+    p.add_argument("--report", metavar="FILE.html", help="also write a self-contained HTML report (inline SVG charts)")
     p = sub.add_parser("paper", help="paper trading with persistent state (resumable)")
     add_common(p)
     p.add_argument("--state")

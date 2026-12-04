@@ -6,6 +6,9 @@ All notable changes to this project are documented here. Format based on
 ## [Unreleased]
 
 ### Added
+- `python -m tradingbot backtest --report report.html`: a single self-contained HTML report with inline SVG equity
+  (with buy & hold) and drawdown charts, metrics, trade table, configuration, seed, a SYNTHETIC/CSV data badge and
+  a disclaimer. No scripts or external requests; all values are HTML-escaped.
 - Loss-streak / stop-out cooldown guard: `risk.loss_streak_limit`, `risk.cooldown_on_stop_out`,
   `risk.cooldown_bars` (flags `--loss-streak-limit`, `--cooldown-bars`, `--cooldown-on-stop-out`). Blocks new
   exposure (veto rule `cooldown`) for M bars, never blocks exits, persisted in the state file (older state files
