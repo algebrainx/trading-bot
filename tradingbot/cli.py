@@ -19,6 +19,7 @@ from .feeds import FeedError, SyntheticFeed, write_csv
 from .report import write_report
 from .risk import RiskLimits, RiskManager
 from .state import StateError, StateStore
+from .sweep import DEFAULT_SPLIT, SweepError, format_table, parse_grid, run_sweep
 from .strategies import StrategyError, available
 
 EXIT_OK, EXIT_ERROR, EXIT_REFUSED, EXIT_HALTED = 0, 1, 2, 3
@@ -156,6 +157,24 @@ def cmd_backtest(args: argparse.Namespace, out: Any, env: Mapping[str, str]) -> 
     if args.report:
         write_report(args.report, res, cfg.as_dict())
         print("  wrote %s (self-contained HTML report)" % args.report, file=out)
+    return EXIT_OK
+
+
+def cmd_sweep(args: argparse.Namespace, out: Any, env: Mapping[str, str]) -> int:
+    cfg = config_from_args(args)
+    grid = parse_grid(args.grid)  # validates and caps the grid before any data is loaded or run
+    if cfg.data.source == "ccxt":
+        raise SweepError("sweep works on synthetic or CSV data only (data.source = %r)" % cfg.data.source)
+    logs.setup_logging(None, console=False)  # thousands of fills and kill-switch lines would drown the table
+    feed = build_feed(cfg)
+    bars = list(feed.bars())
+    if not args.json:
+        print(BANNER, file=out)
+    result = run_sweep(cfg, bars, grid, args.split, feed.timeframe_seconds, feed.label)
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True), file=out)
+    else:
+        print(format_table(result, args.top), file=out)
     return EXIT_OK
 
 
@@ -338,6 +357,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", default="backtest-out")
     p.add_argument("--verbose", action="store_true", help="print every order/fill")
     p.add_argument("--report", metavar="FILE.html", help="also write a self-contained HTML report (inline SVG charts)")
+    p = sub.add_parser("sweep", help="run a strategy over a parameter grid with an in-sample/out-of-sample split")
+    add_common(p)
+    p.add_argument("--grid", required=True, metavar="SPEC",
+                   help='parameters to vary, e.g. "fast=5:20:5,slow=20:60:10" (start:stop:step, or a|b|c); '
+                        "at most 200 combinations")
+    p.add_argument("--split", type=float, default=DEFAULT_SPLIT, help="in-sample fraction of the data (default 0.7)")
+    p.add_argument("--top", type=int, default=20, help="rows to print (default 20)")
+    p.add_argument("--json", action="store_true", help="print the full result as JSON")
     p = sub.add_parser("paper", help="paper trading with persistent state (resumable)")
     add_common(p)
     p.add_argument("--state")
@@ -378,6 +405,8 @@ def main(argv: Optional[List[str]] = None, env: Optional[Mapping[str, str]] = No
     try:
         if args.cmd == "backtest":
             return cmd_backtest(args, out, env)
+        if args.cmd == "sweep":
+            return cmd_sweep(args, out, env)
         if args.cmd == "paper":
             return cmd_paper(args, out, env)
         if args.cmd == "status":
@@ -390,7 +419,7 @@ def main(argv: Optional[List[str]] = None, env: Optional[Mapping[str, str]] = No
             return cmd_sample(args, out, env)
         if args.cmd == "live":
             return cmd_live(args, out, env, input_fn, ccxt_module, interactive)
-    except (ConfigError, FeedError, StateError, StrategyError, BrokerError) as exc:
+    except (ConfigError, FeedError, StateError, StrategyError, BrokerError, SweepError) as exc:
         print("error: %s" % exc, file=sys.stderr)
         return EXIT_ERROR
     return EXIT_ERROR
