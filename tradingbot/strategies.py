@@ -179,3 +179,46 @@ class GridDca(Strategy):
         if ctx.price >= ctx.avg_entry * (1 + g):
             return Signal(max(0.0, frac - step), "price %.1f%% above average entry" % (g * 100))
         return Signal.hold("inside grid")
+
+
+@register
+class BollingerMeanRev(Strategy):
+    name = "bollinger_meanrev"
+    description = "Buy when the close falls below the lower Bollinger Band; exit when it returns to the middle band."
+    DEFAULT_PARAMS = {"period": 20, "k": 2.0}
+
+    def validate(self) -> None:
+        if self.params["period"] < 2 or not 0 < self.params["k"] <= 10:
+            raise StrategyError("bollinger_meanrev: need period >= 2 and 0 < k <= 10")
+
+    def on_bar(self, ctx: StrategyContext) -> Signal:
+        bb = ind.bollinger(ctx.closes, self.params["period"], self.params["k"])
+        if bb is None:
+            return Signal.hold("warming up")
+        mid, upper, lower = bb
+        if ctx.price < lower:
+            return Signal.buy("close %.4f < lower band %.4f" % (ctx.price, lower))
+        if ctx.price >= mid:
+            return Signal.flat("close %.4f >= middle band %.4f" % (ctx.price, mid))
+        return Signal.hold("between lower and middle band")
+
+
+@register
+class MacdMomentum(Strategy):
+    name = "macd_momentum"
+    description = "Long while the MACD line is above its signal line (positive histogram), otherwise flat."
+    DEFAULT_PARAMS = {"fast": 12, "slow": 26, "signal": 9}
+
+    def validate(self) -> None:
+        p = self.params
+        if not 1 <= p["fast"] < p["slow"] or p["signal"] < 1:
+            raise StrategyError("macd_momentum: need 1 <= fast < slow and signal >= 1")
+
+    def on_bar(self, ctx: StrategyContext) -> Signal:
+        m = ind.macd(ctx.closes, self.params["fast"], self.params["slow"], self.params["signal"])
+        if m is None:
+            return Signal.hold("warming up")
+        line, sig, hist = m
+        if hist > 0:
+            return Signal.buy("MACD %.4f > signal %.4f" % (line, sig))
+        return Signal.flat("MACD %.4f <= signal %.4f" % (line, sig))

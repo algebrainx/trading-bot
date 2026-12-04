@@ -3,8 +3,9 @@ the LAST element (or ``None`` while there is not enough data)."""
 from __future__ import annotations
 
 import math
-from typing import List, Optional, Sequence
+from typing import List, Optional, Sequence, Tuple
 
+MACD_WINDOW_FACTOR = 5  # MACD EMAs are seeded on the last 5*(slow+signal) values (history-length independent)
 RSI_WINDOW_FACTOR = 5  # Wilder smoothing is seeded on the last 5*n+1 values (history-length independent)
 
 
@@ -77,3 +78,43 @@ def rsi(values: Sequence[float], n: int = 14) -> Optional[float]:
         return 50.0 if ag == 0 else 100.0
     rs = ag / al
     return 100.0 - 100.0 / (1.0 + rs)
+
+
+def bollinger(values: Sequence[float], n: int = 20, k: float = 2.0) -> Optional[Tuple[float, float, float]]:
+    """Bollinger Bands over the last n values: ``(middle, upper, lower)``.
+
+    middle = SMA(n); bands = middle +- k * population standard deviation (the usual definition)."""
+    _check(n)
+    if n < 2 or k <= 0:
+        raise ValueError("bollinger needs n >= 2 and k > 0")
+    if len(values) < n:
+        return None
+    w = values[-n:]
+    mid = sum(w) / n
+    sd = math.sqrt(sum((x - mid) ** 2 for x in w) / n)
+    return mid, mid + k * sd, mid - k * sd
+
+
+def macd(values: Sequence[float], fast: int = 12, slow: int = 26,
+         signal: int = 9) -> Optional[Tuple[float, float, float]]:
+    """MACD for the last value: ``(macd_line, signal_line, histogram)``.
+
+    macd_line = EMA(fast) - EMA(slow); signal_line = EMA(signal) of the macd line; histogram = macd - signal.
+    Returns None until slow + signal - 1 values exist. Uses at most the last
+    ``MACD_WINDOW_FACTOR*(slow+signal)`` values so the result does not depend on how much history is kept."""
+    _check(fast)
+    _check(slow)
+    _check(signal)
+    if fast >= slow:
+        raise ValueError("macd needs fast < slow")
+    if len(values) < slow + signal - 1:
+        return None
+    w = values[-(MACD_WINDOW_FACTOR * (slow + signal)):]
+    ef = ema_series(w, fast)   # ef[i] belongs to w[fast-1+i]
+    es = ema_series(w, slow)   # es[i] belongs to w[slow-1+i]
+    offset = slow - fast
+    line = [ef[offset + i] - es[i] for i in range(len(es))]
+    sig = ema_series(line, signal)
+    if not sig:
+        return None
+    return line[-1], sig[-1], line[-1] - sig[-1]
