@@ -3,7 +3,7 @@
 Order of checks every bar (first match wins):
   1. kill switch (max drawdown breached): flatten, then halt until manual reset
   2. daily loss limit: flatten, no new entries until the next UTC day
-  3. per-position stop-loss / take-profit (evaluated on the bar close)
+  3. per-position stop-loss / take-profit / ATR stop / trailing stop (evaluated on the bar close)
   4. strategy signal -> symbol allow-list, shorting, sizing, order cap,
      cash buffer, order-rate limits
 
@@ -36,6 +36,13 @@ class RiskLimits:
     rebalance_band: float = 0.15          # ignore size changes smaller than this fraction of the max position
     allow_short: bool = False
     allowed_symbols: List[str] = field(default_factory=list)
+    # --- optional ATR sizing and trailing stop (off by default: sizing_mode "fraction", no trailing stop) ---
+    sizing_mode: str = "fraction"         # "fraction": Signal.target * max_position_fraction; "atr": risk-based size
+    risk_per_trade: float = 0.01          # atr mode: fraction of equity lost if price moves atr_stop_mult*ATR against us
+    atr_period: int = 14                  # ATR lookback in bars
+    atr_stop_mult: float = 2.0            # atr mode: stop distance = atr_stop_mult * ATR (also enforced as an exit)
+    trailing_stop: float = 0.0            # close when price falls this fraction from its best close since entry (0 = off)
+    trailing_atr_mult: float = 0.0        # close when price falls this many ATRs from its best close (0 = off)
 
 
 @dataclass
@@ -74,6 +81,9 @@ class RiskManager:
         self.orders_today = 0
         self.recent_order_ts: List[int] = []
         self.veto_counts: Dict[str, int] = {}
+        self.extreme_price = 0.0   # best close since entry (high for longs, low for shorts)
+        self.entry_atr = 0.0       # ATR when the current position was first seen (atr mode stop distance)
+        self.track_side = 0        # +1 long, -1 short, 0 flat
 
     # ---- persistence -------------------------------------------------
     def to_dict(self) -> Dict[str, Any]:
@@ -82,6 +92,7 @@ class RiskManager:
             "day": self.day, "day_start_equity": self.day_start_equity, "day_halted": self.day_halted,
             "peak_equity": self.peak_equity, "orders_today": self.orders_today,
             "recent_order_ts": list(self.recent_order_ts), "veto_counts": dict(self.veto_counts),
+            "extreme_price": self.extreme_price, "entry_atr": self.entry_atr, "track_side": self.track_side,
         }
 
     def load_dict(self, d: Dict[str, Any]) -> None:
@@ -95,6 +106,9 @@ class RiskManager:
         self.orders_today = int(d.get("orders_today", 0))
         self.recent_order_ts = [int(x) for x in d.get("recent_order_ts", [])]
         self.veto_counts = {k: int(v) for k, v in d.get("veto_counts", {}).items()}
+        self.extreme_price = float(d.get("extreme_price", 0.0))
+        self.entry_atr = float(d.get("entry_atr", 0.0))
+        self.track_side = int(d.get("track_side", 0))
 
     # ---- state transitions ------------------------------------------
     def _emit(self, kind: str, text: str) -> None:
@@ -161,9 +175,49 @@ class RiskManager:
         dec.orders.append(Order(make_order_id(p.symbol, p.ts, idx), p.symbol, side, abs(p.qty),
                                 reduce_only=True, reason=reason, ts=p.ts))
 
+    def _track_position(self, p: Portfolio) -> None:
+        """Keep the best close since entry and the entry ATR. Runs on every bar, whatever else happens."""
+        side = 0 if abs(p.qty) <= EPS else (1 if p.qty > 0 else -1)
+        atr = p.extras.get("atr")
+        if side != self.track_side:
+            self.track_side = side
+            self.extreme_price = p.price if side else 0.0
+            self.entry_atr = 0.0
+        elif side > 0:
+            self.extreme_price = max(self.extreme_price, p.price)
+        elif side < 0:
+            self.extreme_price = min(self.extreme_price, p.price)
+        if side and self.entry_atr <= 0 and atr and atr > 0:
+            self.entry_atr = float(atr)
+
+    def _protective_exit(self, p: Portfolio) -> Optional[str]:
+        """Reason to close the position because of the ATR stop or the trailing stop, else None."""
+        lim = self.limits
+        if abs(p.qty) <= EPS or self.track_side == 0:
+            return None
+        d = float(self.track_side)
+        if lim.sizing_mode == "atr" and self.entry_atr > 0 and p.avg_entry > 0:
+            stop = p.avg_entry - d * lim.atr_stop_mult * self.entry_atr
+            if d * (p.price - stop) <= EPS:
+                return "ATR stop %.2f x ATR %.4f (stop level %.4f)" % (lim.atr_stop_mult, self.entry_atr, stop)
+        if self.extreme_price > 0:
+            if lim.trailing_stop > 0:
+                level = self.extreme_price * (1 - d * lim.trailing_stop)
+                if d * (p.price - level) <= EPS:
+                    return "trailing-stop %.2f%% from best close %.4f (level %.4f)" % (
+                        lim.trailing_stop * 100, self.extreme_price, level)
+            atr = p.extras.get("atr")
+            if lim.trailing_atr_mult > 0 and atr and atr > 0:
+                level = self.extreme_price - d * lim.trailing_atr_mult * atr
+                if d * (p.price - level) <= EPS:
+                    return "trailing-stop %.2f x ATR %.4f from best close %.4f (level %.4f)" % (
+                        lim.trailing_atr_mult, atr, self.extreme_price, level)
+        return None
+
     def review(self, signal: Optional[Signal], p: Portfolio) -> Decision:
         lim = self.limits
         dec = Decision()
+        self._track_position(p)
         if self.killed:
             self._flatten(p, "kill switch: " + self.kill_reason, dec, 0)
             if signal is not None and signal.target is not None:
@@ -185,6 +239,10 @@ class RiskManager:
                 self._flatten(p, "take-profit %.2f%% (%.2f%% vs entry)" % (lim.take_profit * 100, move * 100),
                               dec, 0)
                 return dec
+            why = self._protective_exit(p)
+            if why:
+                self._flatten(p, why, dec, 0)
+                return dec
         if signal is None or signal.target is None:
             return dec
         return self._size(signal, p, dec)
@@ -202,7 +260,18 @@ class RiskManager:
         if p.equity <= 0 or p.price <= 0:
             self._veto(dec, p.ts, "no_equity", "equity or price not positive")
             return dec
-        desired_qty = target * lim.max_position_fraction * p.equity / p.price
+        max_qty = lim.max_position_fraction * p.equity / p.price
+        if lim.sizing_mode == "atr" and target != 0:
+            atr = p.extras.get("atr")
+            if not atr or atr <= 0:
+                self._veto(dec, p.ts, "atr_unavailable", "ATR sizing needs %d+ bars of history" % (lim.atr_period + 1))
+                return dec
+            risk_qty = lim.risk_per_trade * p.equity / (lim.atr_stop_mult * atr)
+            desired_qty = target * min(risk_qty, max_qty)
+            dec.notes.append("atr sizing: risk %.2f%% of equity / (%.2f x ATR %.4f) = %.6f units (cap %.6f)" % (
+                lim.risk_per_trade * 100, lim.atr_stop_mult, atr, risk_qty, max_qty))
+        else:
+            desired_qty = target * max_qty
         delta = desired_qty - p.qty
         value = abs(delta) * p.price
         closing = target == 0 and abs(p.qty) > EPS

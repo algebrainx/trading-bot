@@ -52,13 +52,16 @@ RULES: Dict[str, Dict[str, str]] = {
              "take_profit": "frac0", "daily_loss_limit": "frac0", "max_drawdown": "frac0",
              "max_orders_per_minute": "posint", "max_orders_per_day": "posint",
              "min_cash_buffer": "frac0", "min_order_notional": "nonneg", "rebalance_band": "frac0",
-             "allow_short": "bool", "allowed_symbols": "list_str"},
+             "allow_short": "bool", "allowed_symbols": "list_str",
+             "sizing_mode": "enum", "risk_per_trade": "frac", "atr_period": "posint", "atr_stop_mult": "pos",
+             "trailing_stop": "frac0", "trailing_atr_mult": "nonneg"},
     "live": {"enabled": "bool", "exchange": "nestr", "max_order_notional": "pos", "confirm_phrase": "str",
              "state_path": "nestr"},
     "notify": {"enabled": "bool", "on_fills": "bool", "webhook_url_env": "str", "telegram_token_env": "str",
                "telegram_chat_id_env": "str", "telegram_api_base": "nestr", "timeout_seconds": "pos"},
 }
-ENUMS = {("general", "timeframe"): list(TIMEFRAMES), ("data", "source"): ["synthetic", "csv", "ccxt"]}
+ENUMS = {("general", "timeframe"): list(TIMEFRAMES), ("data", "source"): ["synthetic", "csv", "ccxt"],
+         ("risk", "sizing_mode"): ["fraction", "atr"]}
 
 
 def _num(v: Any) -> bool:
@@ -170,6 +173,10 @@ def _cross_checks(c: Dict[str, Dict[str, Any]], problems: List[str]) -> None:
         problems.append("risk.daily_loss_limit must not exceed risk.max_drawdown")
     if r["max_order_notional"] < r["min_order_notional"]:
         problems.append("risk.max_order_notional must be >= risk.min_order_notional")
+    if r["sizing_mode"] == "atr":
+        for limit_key in ("daily_loss_limit", "max_drawdown"):
+            if r[limit_key] and r["risk_per_trade"] > r[limit_key]:
+                problems.append("risk.risk_per_trade must not exceed risk.%s (one stopped trade would trip it)" % limit_key)
     live = c["live"]
     if live["confirm_phrase"] and len(live["confirm_phrase"]) < 12:
         problems.append("live.confirm_phrase must be at least 12 characters (a deliberate sentence)")

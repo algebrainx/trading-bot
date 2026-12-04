@@ -62,6 +62,9 @@ def add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--daily-loss-limit", type=float)
     p.add_argument("--max-drawdown", type=float, help="kill-switch drawdown fraction")
     p.add_argument("--allow-short", action="store_true", default=None)
+    p.add_argument("--sizing-mode", choices=["fraction", "atr"], help="position sizing: fixed fraction or ATR risk-based")
+    p.add_argument("--risk-per-trade", type=float, help="atr sizing: fraction of equity risked per trade (0.01 = 1%%)")
+    p.add_argument("--trailing-stop", type=float, help="close when price falls this fraction from its best close (0 = off)")
     p.add_argument("--quiet", action="store_true", help="only warnings on the console")
 
 
@@ -72,6 +75,8 @@ _OVERRIDES = {
     "max_order_notional": "risk.max_order_notional", "stop_loss": "risk.stop_loss",
     "take_profit": "risk.take_profit", "daily_loss_limit": "risk.daily_loss_limit",
     "max_drawdown": "risk.max_drawdown", "allow_short": "risk.allow_short",
+    "sizing_mode": "risk.sizing_mode", "risk_per_trade": "risk.risk_per_trade",
+    "trailing_stop": "risk.trailing_stop",
 }
 
 
