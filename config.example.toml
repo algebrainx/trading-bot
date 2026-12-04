@@ -1,0 +1,67 @@
+# tradingbot example configuration.
+# Everything here is optional: omitted keys use the safe defaults shown.
+# Fractions are decimals: 0.05 = 5 %. 0 disables the optional limits.
+# Pass it with:  python -m tradingbot backtest --config config.example.toml
+
+[general]
+symbol = "SYNTH/USD"
+timeframe = "1h"                   # 1m 5m 15m 30m 1h 2h 4h 1d
+state_path = "state/paper-state.json"
+log_dir = "logs"
+history_limit = 2000               # bars kept in memory for indicators
+heartbeat_bars = 24                # log a heartbeat every N bars
+
+[data]
+source = "synthetic"               # synthetic | csv | ccxt (public data, needs `pip install ccxt`)
+seed = 42                          # synthetic only
+bars = 2000                        # synthetic only
+start_price = 100.0                # synthetic only
+csv_path = ""                      # csv only: timestamp,open,high,low,close,volume
+exchange = "binance"               # ccxt only
+poll_seconds = 0.0                 # ccxt only; 0 = derived from the timeframe
+
+[strategy]
+name = "sma_cross"                 # python -m tradingbot strategies
+
+[strategy.params]
+fast = 10
+slow = 30
+
+[paper]
+initial_cash = 10000.0
+fee_bps = 10.0                     # 10 bps = 0.10 % of notional per fill
+slippage_bps = 5.0                 # market orders fill this much worse than the open
+limit_ttl_bars = 5
+
+[risk]
+max_position_fraction = 0.25       # position value / equity at full conviction
+max_order_notional = 1000.0        # hard cap per order that adds exposure
+stop_loss = 0.05                   # per position, vs average entry (0 = off)
+take_profit = 0.10                 # per position (0 = off)
+daily_loss_limit = 0.03            # flatten + pause until next UTC day
+max_drawdown = 0.15                # KILL SWITCH: flatten and halt until reset-killswitch
+max_orders_per_minute = 5
+max_orders_per_day = 50
+min_cash_buffer = 0.10             # keep this fraction of equity in cash
+min_order_notional = 10.0
+rebalance_band = 0.15              # ignore size changes below this share of the max position
+allow_short = false
+allowed_symbols = ["SYNTH/USD"]    # orders for anything else are vetoed
+
+# --- EXPERIMENTAL. Not tested against any real exchange. See README "Live mode". ---
+[live]
+enabled = false
+exchange = "binance"
+max_order_notional = 25.0          # hard cap enforced inside the broker adapter
+confirm_phrase = ""                # mainnet only: a deliberate sentence you must type at start
+state_path = "state/live-state.json"
+
+# API keys are NEVER configured here. They are read from the environment only:
+#   TRADINGBOT_API_KEY, TRADINGBOT_API_SECRET, (optional) TRADINGBOT_API_PASSPHRASE
+
+[notify]
+enabled = false
+on_fills = false
+webhook_url_env = "TRADINGBOT_WEBHOOK_URL"
+telegram_token_env = "TRADINGBOT_TELEGRAM_TOKEN"
+telegram_chat_id_env = "TRADINGBOT_TELEGRAM_CHAT_ID"

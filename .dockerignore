@@ -1,0 +1,11 @@
+.git
+.github
+**/__pycache__/
+tests/
+state/
+logs/
+backtest-out/
+*.csv
+*.md
+.env
+.env.*
