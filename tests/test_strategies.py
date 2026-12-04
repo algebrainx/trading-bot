@@ -13,7 +13,8 @@ def ctx_for(closes, qty=0.0, entry=0.0, equity=10000.0, highs=None, lows=None):
 
 class StrategyTests(unittest.TestCase):
     def test_registry(self):
-        self.assertEqual(set(available()), {"sma_cross", "rsi_reversion", "donchian_breakout", "grid_dca"})
+        self.assertEqual(set(available()), {"sma_cross", "rsi_reversion", "donchian_breakout", "grid_dca",
+                                            "bollinger_meanrev", "macd_momentum"})
 
     def test_unknown_strategy_and_params(self):
         with self.assertRaises(StrategyError):
@@ -60,6 +61,43 @@ class StrategyTests(unittest.TestCase):
         u = s.on_bar(ctx_for([100, 106], qty=5, entry=100))
         self.assertAlmostEqual(u.target, 0.212 - 0.2, places=3)
         self.assertEqual(s.on_bar(ctx_for([100, 101], qty=5, entry=100)).action, "HOLD")
+
+    def test_bollinger_meanrev(self):
+        s = create("bollinger_meanrev", {"period": 5, "k": 1.0})
+        self.assertEqual(s.on_bar(ctx_for([10, 10, 10])).action, "HOLD")  # warming up
+        # last 5 = 10,10,10,10,8: mean 9.6, pop sd 0.8 -> lower 8.8, close 8 is below
+        self.assertEqual(s.on_bar(ctx_for([10, 10, 10, 10, 10, 8])).action, "BUY")
+        # last 5 = 10,10,10,10,12: close 12 above the mean -> flat
+        self.assertEqual(s.on_bar(ctx_for([10, 10, 10, 10, 10, 12])).action, "FLAT")
+        # last 5 = 10,12,10,12,10.5: mean 10.9, pop sd 0.9165 -> lower 9.98; 10.5 is between lower and mid
+        self.assertEqual(s.on_bar(ctx_for([10, 12, 10, 12, 10.5])).action, "HOLD")
+
+    def test_bollinger_validation(self):
+        for params in ({"period": 1}, {"k": 0}, {"k": -1.0}, {"period": 2.5}):
+            with self.assertRaises(StrategyError):
+                create("bollinger_meanrev", params)
+
+    def test_macd_momentum(self):
+        s = create("macd_momentum", {"fast": 3, "slow": 6, "signal": 3})
+        self.assertEqual(s.on_bar(ctx_for([1, 2, 3, 4, 5, 6])).action, "HOLD")  # needs slow+signal-1 = 8
+        up = [float(i * i) for i in range(1, 30)]  # accelerating: MACD line keeps rising
+        self.assertEqual(s.on_bar(ctx_for(up)).action, "BUY")
+        # a steady rise followed by a sharp fall pushes the MACD line below its signal line
+        self.assertEqual(s.on_bar(ctx_for(up + [600.0, 300.0, 100.0])).action, "FLAT")
+
+    def test_macd_validation(self):
+        for params in ({"fast": 6, "slow": 3}, {"fast": 0}, {"signal": 0}, {"slow": 12.5}):
+            with self.assertRaises(StrategyError):
+                create("macd_momentum", params)
+
+    def test_new_strategies_use_only_closed_bars(self):
+        # appending a future bar must not change the signal for an earlier prefix
+        closes = [100 + 7 * ((i * 37) % 11) / 11.0 - i * 0.05 for i in range(80)]
+        for name in ("bollinger_meanrev", "macd_momentum"):
+            s = create(name)
+            before = [s.on_bar(ctx_for(closes[:i])).target for i in range(30, 70)]
+            after = [s.on_bar(ctx_for((closes + [999.0, 1.0])[:i])).target for i in range(30, 70)]
+            self.assertEqual(before, after)
 
     def test_signals_always_valid(self):
         import random

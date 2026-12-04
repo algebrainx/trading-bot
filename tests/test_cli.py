@@ -30,7 +30,8 @@ class CliTests(CliBase):
     def test_strategies_lists_all(self):
         code, out, _ = self.run_cli("strategies")
         self.assertEqual(code, 0)
-        for n in ("sma_cross", "rsi_reversion", "donchian_breakout", "grid_dca"):
+        for n in ("sma_cross", "rsi_reversion", "donchian_breakout", "grid_dca",
+                  "bollinger_meanrev", "macd_momentum"):
             self.assertIn(n, out)
 
     def test_sample_data_then_backtest_from_csv(self):

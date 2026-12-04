@@ -58,7 +58,7 @@ The strategy only expresses an opinion (a target position between -1 and +1). It
 | Module | Role |
 |---|---|
 | `feeds.py` | `CsvReplayFeed`, `SyntheticFeed` (seeded, labelled SYNTHETIC), optional `CcxtFeed` (public data only, lazy import) |
-| `strategies.py`, `indicators.py` | Strategy interface, registry, 4 built-ins, pure-python indicators |
+| `strategies.py`, `indicators.py` | Strategy interface, registry, 6 built-ins, pure-python indicators (SMA/EMA, RSI, Bollinger, MACD, ...) |
 | `risk.py` | The risk manager. The core of the project |
 | `broker.py` | `Broker` interface, `PaperBroker` (fees, slippage, next-open fills, atomic JSON state) |
 | `brokers/ccxt_broker.py` | **Experimental** live adapter and the live gates |
@@ -177,15 +177,30 @@ Risk overrides: `--max-position`, `--max-order-notional`, `--stop-loss`, `--take
 
 ```text
 $ python -m tradingbot strategies
+bollinger_meanrev  Buy when the close falls below the lower Bollinger Band; exit when it returns to the middle band.
+                   params: {"period": 20, "k": 2.0}
 donchian_breakout  Long on a close above the prior N-bar high; flat on a close below the prior M-bar low.
                    params: {"entry": 20, "exit": 10}
 grid_dca           EXAMPLE ONLY: scale in on dips, scale out on rallies in fixed steps. ...
                    params: {"grid_pct": 0.03, "step": 0.2}
+macd_momentum      Long while the MACD line is above its signal line (positive histogram), otherwise flat.
+                   params: {"fast": 12, "slow": 26, "signal": 9}
 rsi_reversion      Buy when RSI is oversold, exit when it recovers above the exit level.
                    params: {"period": 14, "buy_below": 30.0, "exit_above": 55.0}
 sma_cross          Long while the fast SMA is above the slow SMA, otherwise flat (or short if short=true).
                    params: {"fast": 10, "slow": 30, "short": false}
 ```
+
+| Strategy | Idea | Parameters (default) | Constraints |
+|---|---|---|---|
+| `sma_cross` | Long while fast SMA > slow SMA, else flat (or short) | `fast` (10), `slow` (30), `short` (false) | `1 <= fast < slow` |
+| `rsi_reversion` | Buy oversold, exit on recovery | `period` (14), `buy_below` (30), `exit_above` (55) | `period >= 2`, `0 < buy_below < exit_above < 100` |
+| `donchian_breakout` | Long on a close above the prior N-bar high | `entry` (20), `exit` (10) | both `>= 2` |
+| `bollinger_meanrev` | Buy a close below the lower Bollinger Band (SMA - k*sd), flat at or above the middle band (SMA) | `period` (20), `k` (2.0) | `period >= 2`, `0 < k <= 10` |
+| `macd_momentum` | Long while MACD line (EMA fast - EMA slow) is above its signal line (EMA of MACD), else flat | `fast` (12), `slow` (26), `signal` (9) | `1 <= fast < slow`, `signal >= 1` |
+| `grid_dca` | Scale in on dips, out on rallies (example only) | `grid_pct` (0.03), `step` (0.2) | `0 < grid_pct < 1`, `0 < step <= 1` |
+
+Bollinger Bands use the population standard deviation. MACD starts after `slow + signal - 1` bars and only looks at the most recent `5 * (slow + signal)` closes, so the value does not depend on how much history is kept. Both strategies read closed bars only and derive their state from the indicator values and the position, so a restart behaves identically.
 
 The built-in strategies are textbook examples to exercise the framework. They are not recommendations and have no demonstrated edge. `grid_dca` averages down and can lose a lot in a falling market.
 

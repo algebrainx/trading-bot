@@ -79,7 +79,8 @@ class DeterminismAndAccountingTests(EngineBase):
         self.assertEqual(outs[0], outs[1])
 
     def test_backtest_equity_reconciles_and_trade_pnl_sums_to_equity_change(self):
-        for strat_name in ("sma_cross", "rsi_reversion", "donchian_breakout", "grid_dca"):
+        for strat_name in ("sma_cross", "rsi_reversion", "donchian_breakout", "grid_dca",
+                  "bollinger_meanrev", "macd_momentum"):
             with self.subTest(strat_name):
                 cfg = load_config(None, {"data.bars": 900, "data.seed": 21, "strategy.name": strat_name})
                 eng = build_engine(cfg, "backtest", build_feed(cfg), build_paper_broker(cfg), None,
